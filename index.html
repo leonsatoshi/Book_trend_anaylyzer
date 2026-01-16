@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""
+Book Genre Trend Analyzer
+Analyzes trending book genres from Goodreads and Amazon
+"""
+
+import requests
+from bs4 import BeautifulSoup
+from collections import Counter
+import json
+from datetime import datetime
+import time
+import re
+
+
+class BookTrendAnalyzer:
+    """Main analyzer class for book genre trends"""
+    
+    def __init__(self):
+        self.headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        }
+        self.genres = []
+        
+    def analyze_goodreads(self):
+        """Scrape trending genres from Goodreads popular shelves"""
+        print("Analyzing Goodreads trends...")
+        try:
+            url = "https://www.goodreads.com/shelf/show/popular"
+            response = requests.get(url, headers=self.headers, timeout=10)
+            soup = BeautifulSoup(response.content, 'html.parser')
+            
+            shelves = soup.find_all('div', class_='shelfStat')
+            goodreads_genres = []
+            
+            for shelf in shelves[:30]:
+                shelf_link = shelf.find('a')
+                if shelf_link:
+                    genre = shelf_link.text.strip()
+                    count_elem = shelf.find('div', class_='smallText')
+                    count = 1
+                    if count_elem:
+                        count_text = count_elem.text.strip()
+                        count_match = re.search(r'([\d,]+)', count_text)
+                        if count_match:
+                            count = int(count_match.group(1).replace(',', ''))
+                    
+                    goodreads_genres.append({
+                        'genre': genre,
+                        'count': count,
+                        'source': 'Goodreads'
+                    })
+            
+            return goodreads_genres
+            
+        except Exception as e:
+            print(f"Error analyzing Goodreads: {e}")
+            return []
+    
+    def analyze_amazon_bestsellers(self):
+        """Scrape trending genres from Amazon bestsellers"""
+        print("Analyzing Amazon bestsellers...")
+        try:
+            url = "https://www.amazon.com/best-sellers-books-Amazon/zgbs/books"
+            response = requests.get(url, headers=self.headers, timeout=10)
+            soup = BeautifulSoup(response.content, 'html.parser')
+            
+            amazon_genres = []
+            categories = soup.find_all('div', {'role': 'treeitem'})
+            
+            for cat in categories[:25]:
+                link = cat.find('a')
+                if link:
+                    genre = link.text.strip()
+                    amazon_genres.append({
+                        'genre': genre,
+                        'count': 1,
+                        'source': 'Amazon'
+                    })
+            
+            return amazon_genres
+            
+        except Exception as e:
+            print(f"Error analyzing Amazon: {e}")
+            return []
+    
+    def normalize_genre(self, genre):
+        """Normalize genre names for better matching"""
+        genre = genre.lower()
+        genre = re.sub(r'\s*(books?|fiction|literature)\s*', ' ', genre)
+        genre = genre.strip()
+        return genre
+    
+    def analyze_trends(self):
+        """Main analysis function"""
+        print("=" * 60)
+        print("Book Genre Trend Analyzer")
+        print("=" * 60)
+        
+        all_genres = []
+        
+        goodreads_data = self.analyze_goodreads()
+        all_genres.extend(goodreads_data)
+        time.sleep(2)
+        
+        amazon_data = self.analyze_amazon_bestsellers()
+        all_genres.extend(amazon_data)
+        
+        genre_counts = Counter()
+        genre_sources = {}
+        
+        for item in all_genres:
+            normalized = self.normalize_genre(item['genre'])
+            genre_counts[normalized] += item['count']
+            
+            if normalized not in genre_sources:
+                genre_sources[normalized] = []
+            genre_sources[normalized].append(item['source'])
+        
+        self.generate_report(genre_counts, genre_sources)
+        
+        return {
+            'timestamp': datetime.now().isoformat(),
+            'genres': dict(genre_counts),
+            'sources': genre_sources
+        }
+    
+    def generate_report(self, genre_counts, genre_sources):
+        """Generate and display analysis report"""
+        print("\n" + "=" * 60)
+        print("TRENDING BOOK GENRES ANALYSIS")
+        print("=" * 60)
+        print(f"Analysis Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        
+        print("Top 20 Trending Genres:")
+        print("-" * 60)
+        
+        for i, (genre, count) in enumerate(genre_counts.most_common(20), 1):
+            sources = ', '.join(set(genre_sources[genre]))
+            print(f"{i:2d}. {genre.title():<35} (Sources: {sources})")
+        
+        print("\n" + "=" * 60)
+        print(f"Total unique genres identified: {len(genre_counts)}")
+        print("=" * 60)
+    
+    def save_to_json(self, data, filename='genre_trends.json'):
+        """Save analysis to JSON file"""
+        with open(filename, 'w') as f:
+            json.dump(data, f, indent=2)
+        print(f"\nResults saved to {filename}")
+
+
+def main():
+    """Main entry point"""
+    analyzer = BookTrendAnalyzer()
+    
+    try:
+        results = analyzer.analyze_trends()
+        analyzer.save_to_json(results)
+        
+    except KeyboardInterrupt:
+        print("\n\nAnalysis interrupted by user.")
+    except Exception as e:
+        print(f"\nError during analysis: {e}")
+        print("Please check your internet connection and try again.")
+
+
+if __name__ == "__main__":
+    main()
